@@ -1,0 +1,12 @@
+{
+  "name": "new-grid-block-blast",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lightweight 8x8 grid block-fitting puzzle MVP",
+  "appId": "com.iasegstudio.newgridblockblast",
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes serve . -l 4173",
+    "test": "node tests/engine.test.js"
+  }
+}
