@@ -59,64 +59,60 @@ export class SoundFX {
     osc.stop(now + duration + 0.02);
   }
 
-  playMove() {
-    this._tone({ freq: 310, endFreq: 340, duration: 0.04, type: 'sine', volume: 0.035 });
+  playPickup() {
+    this._tone({ freq: 340, endFreq: 420, duration: 0.055, type: 'sine', volume: 0.045 });
   }
 
-  playRotate() {
-    this._tone({ freq: 440, endFreq: 560, duration: 0.055, type: 'triangle', volume: 0.05 });
+  playPlace() {
+    this._tone({ freq: 210, endFreq: 130, duration: 0.085, type: 'triangle', volume: 0.08, attack: 0.004 });
+    this._tone({ freq: 320, endFreq: 260, duration: 0.05, type: 'sine', volume: 0.035, delay: 0.01 });
   }
 
-  playSoftDrop() {
-    this._tone({ freq: 210, endFreq: 185, duration: 0.035, type: 'sine', volume: 0.03 });
-  }
-
-  playLock() {
-    this._tone({ freq: 175, endFreq: 95, duration: 0.095, type: 'triangle', volume: 0.085, attack: 0.004 });
-    this._tone({ freq: 260, endFreq: 180, duration: 0.05, type: 'sine', volume: 0.035, delay: 0.01 });
-  }
-
-  playHardDrop() {
-    this._tone({ freq: 230, endFreq: 85, duration: 0.12, type: 'triangle', volume: 0.11, attack: 0.003 });
-    this._tone({ freq: 420, endFreq: 200, duration: 0.06, type: 'sine', volume: 0.045 });
+  playInvalid() {
+    this._tone({ freq: 165, endFreq: 120, duration: 0.09, type: 'sawtooth', volume: 0.035 });
   }
 
   playClear(linesCleared = 1, combo = 1) {
-    // Warm rising pentatonic/major harmonic chime
     const semitoneShift = Math.min(combo - 1, 6) * 2;
     const base = 440 * Math.pow(2, semitoneShift / 12);
-    const ratios = linesCleared >= 4 ? [1, 1.25, 1.5, 2] : linesCleared >= 2 ? [1, 1.25, 1.5, 1.875] : [1, 1.25, 1.5];
+    const ratios =
+      linesCleared >= 3 ? [1, 1.25, 1.5, 2] : linesCleared >= 2 ? [1, 1.25, 1.5, 1.875] : [1, 1.25, 1.5];
 
     ratios.forEach((ratio, idx) => {
       this._tone({
         freq: base * ratio,
-        duration: 0.18 + idx * 0.03,
+        duration: 0.17 + idx * 0.03,
         type: idx === ratios.length - 1 ? 'sine' : 'triangle',
         volume: 0.08,
-        delay: idx * 0.055,
+        delay: idx * 0.05,
       });
     });
   }
 
-  playLevelComplete() {
+  playGemCollect() {
+    this._tone({ freq: 880, endFreq: 1174.66, duration: 0.12, type: 'sine', volume: 0.075, delay: 0.04 });
+    this._tone({ freq: 1318.5, duration: 0.18, type: 'sine', volume: 0.07, delay: 0.11 });
+  }
+
+  playGoalComplete() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       this._tone({
         freq,
-        duration: idx === notes.length - 1 ? 0.34 : 0.15,
+        duration: idx === notes.length - 1 ? 0.34 : 0.14,
         type: idx === notes.length - 1 ? 'sine' : 'triangle',
         volume: 0.095,
-        delay: idx * 0.08,
+        delay: idx * 0.075,
       });
     });
   }
 
   playGameOver() {
-    const notes = [392.0, 349.23, 311.13, 261.63];
+    const notes = [370, 329.63, 293.66, 246.94];
     notes.forEach((freq, idx) => {
       this._tone({
         freq,
-        duration: idx === notes.length - 1 ? 0.36 : 0.16,
+        duration: idx === notes.length - 1 ? 0.34 : 0.15,
         type: 'sine',
         volume: 0.075,
         delay: idx * 0.11,

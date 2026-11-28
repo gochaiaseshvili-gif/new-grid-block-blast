@@ -1,131 +1,138 @@
 import assert from 'node:assert/strict';
-import {
-  COLS,
-  HIDDEN_ROWS,
-  LOCK_DELAY_MS,
-  PIECE_SHAPES,
-  SCORE_CONFIG,
-  TOTAL_ROWS,
-  VISIBLE_ROWS,
-  getFallIntervalMs,
-} from '../src/constants.js';
+import { GAME_MODES, GRID_SIZE, PIECE_SHAPES, SCORE_CONFIG } from '../src/constants.js';
 import {
   GameEngine,
   canPlacePiece,
   createEmptyBoard,
   createPieceFromTemplate,
+  hasAnyValidMove,
 } from '../src/engine.js';
 
 const byId = Object.fromEntries(PIECE_SHAPES.map((s) => [s.id, s]));
 
-// 1. Grid dimensions (10x18 visible + 2 hidden rows = 20 total) & pacing
+// 1. Placement validation (bounds & overlap)
 {
   const board = createEmptyBoard();
-  assert.equal(board.length, TOTAL_ROWS);
-  assert.equal(board[0].length, COLS);
-  assert.equal(VISIBLE_ROWS, 18);
-  assert.equal(HIDDEN_ROWS, 2);
-  assert.equal(getFallIntervalMs(1), 850);
-  assert.ok(getFallIntervalMs(2) < 850 && getFallIntervalMs(2) > 700);
+  const square = createPieceFromTemplate(byId.square2, 'cyan');
+  assert.equal(canPlacePiece(board, square, 0, 0), true);
+  assert.equal(canPlacePiece(board, square, 6, 6), true);
+  assert.equal(canPlacePiece(board, square, 7, 6), false);
+
+  board[1][1] = { themeKey: 'orange', collectible: null };
+  assert.equal(canPlacePiece(board, square, 0, 0), false);
 }
 
-// 2. Lock delay (500ms) & reset on slide/rotate while grounded
+// 2. Classic mode: preview clear lines, simultaneous row + col clear, perfect clear bonus
 {
-  const engine = new GameEngine({ bestScore: 0, level: 1 });
-  engine.activePiece = createPieceFromTemplate(byId.O);
-  engine.activeRow = TOTAL_ROWS - 2; // Touching bottom
-  engine.activeCol = 4;
-  engine._syncGroundedState();
-  assert.equal(engine.isGrounded, true);
-
-  // Advance 400ms -> should NOT lock yet
-  let res = engine.update(400);
-  assert.equal(res.locked, false);
-  assert.equal(engine.lockTimerMs, 400);
-
-  // Slide right while grounded -> resets lockTimerMs to 0
-  assert.equal(engine.moveHorizontal(1), true);
-  assert.equal(engine.lockTimerMs, 0);
-
-  // Advance 450ms -> still not locked; advance another 60ms -> locks!
-  assert.equal(engine.update(450).locked, false);
-  res = engine.update(60);
-  assert.equal(res.locked, true);
-  assert.equal(engine.board[TOTAL_ROWS - 1][5], 'O');
-}
-
-// 3. Wall-kick rotation, ghost landing, preview clear rows, and hard drop trail
-{
-  const engine = new GameEngine({ bestScore: 0, level: 1 });
-  // Fill bottom row except cols 6..9
-  for (let c = 0; c < 6; c++) {
-    engine.board[TOTAL_ROWS - 1][c] = 'J';
+  const engine = new GameEngine({ mode: GAME_MODES.CLASSIC });
+  for (let i = 1; i < GRID_SIZE; i++) {
+    engine.board[0][i] = { themeKey: 'cyan', collectible: null };
+    engine.board[i][0] = { themeKey: 'emerald', collectible: null };
   }
-  // Place vertical I-piece at right wall (col 9)
-  engine.activePiece = createPieceFromTemplate(byId.I);
-  engine.activeRow = 4;
-  engine.activeCol = 6;
-  // Rotate to vertical, move to right wall, rotate back -> wall-kick inward
-  assert.equal(engine.rotateActive(), true);
-  engine.activeCol = 9;
-  assert.equal(engine.rotateActive(), true);
-  assert.equal(engine.activePiece.cols, 4);
-  assert.equal(engine.activeCol, 6);
+  engine.dock = [
+    createPieceFromTemplate(byId.single, 'yellow'),
+    createPieceFromTemplate(byId.single, 'orange'),
+    createPieceFromTemplate(byId.single, 'coral'),
+  ];
 
-  assert.equal(engine.getGhostRow(), TOTAL_ROWS - 1);
-  assert.deepEqual(engine.getPreviewClearRows(), [TOTAL_ROWS - 1]);
+  const preview = engine.getPreviewClearLines(0, 0, 0);
+  assert.deepEqual(preview.fullRows, [0]);
+  assert.deepEqual(preview.fullCols, [0]);
 
-  const dropRes = engine.hardDrop();
-  assert.equal(dropRes.locked, true);
-  assert.equal(dropRes.linesCleared, 1);
-  assert.ok(dropRes.trail && dropRes.trail.cells.length === 4);
-  assert.ok(dropRes.clearScore >= SCORE_CONFIG.LINE_SCORES[1]);
+  const res = engine.placeDockPiece(0, 0, 0);
+  assert.equal(res.placed, true);
+  assert.equal(res.linesCleared, 2);
+  assert.equal(res.combo, 1);
+  assert.equal(res.perfectClear, true);
+  const expected =
+    SCORE_CONFIG.CELL_POINTS +
+    2 * SCORE_CONFIG.LINE_POINTS +
+    SCORE_CONFIG.MULTI_LINE_BONUS +
+    SCORE_CONFIG.PERFECT_CLEAR_BONUS;
+  assert.equal(res.pointsEarned, expected);
+  assert.equal(engine.score, expected);
+  assert.equal(engine.bestScore, expected);
 }
 
-// 4. Gravity collapse on row clear & Level completion
+// 3. Consecutive combo streak & dock refill
 {
-  const engine = new GameEngine({ bestScore: 0, level: 1 });
-  engine.levelLines = engine.levelLinesTarget - 1;
-  // Put a floating block above bottom row
-  engine.board[TOTAL_ROWS - 2][0] = 'T';
-  for (let c = 0; c < 6; c++) {
-    engine.board[TOTAL_ROWS - 1][c] = 'S';
+  const engine = new GameEngine({ mode: GAME_MODES.CLASSIC });
+  engine.board[7][7] = { themeKey: 'violet', collectible: null };
+  for (let c = 1; c < GRID_SIZE; c++) {
+    engine.board[0][c] = { themeKey: 'cyan', collectible: null };
+    engine.board[1][c] = { themeKey: 'cyan', collectible: null };
   }
-  engine.activePiece = createPieceFromTemplate(byId.I);
-  engine.activeRow = 2;
-  engine.activeCol = 6;
+  engine.dock = [
+    createPieceFromTemplate(byId.single, 'coral'),
+    createPieceFromTemplate(byId.single, 'coral'),
+    createPieceFromTemplate(byId.single, 'coral'),
+  ];
 
-  const res = engine.hardDrop();
-  assert.equal(res.linesCleared, 1);
-  assert.equal(res.levelCompleted, true);
-  assert.equal(engine.board[TOTAL_ROWS - 1][0], 'T');
-  assert.equal(engine.board[TOTAL_ROWS - 2][0], null);
+  const r1 = engine.placeDockPiece(0, 0, 0);
+  assert.equal(r1.combo, 1);
 
-  engine.nextLevel();
-  assert.equal(engine.level, 2);
-  assert.equal(engine.isLevelComplete, false);
-  assert.equal(engine.fallIntervalMs, getFallIntervalMs(2));
+  const r2 = engine.placeDockPiece(1, 1, 0);
+  assert.equal(r2.combo, 2);
+  assert.equal(
+    r2.pointsEarned,
+    SCORE_CONFIG.CELL_POINTS + SCORE_CONFIG.LINE_POINTS + SCORE_CONFIG.COMBO_BONUS
+  );
+
+  const r3 = engine.placeDockPiece(2, 5, 5);
+  assert.equal(r3.linesCleared, 0);
+  assert.equal(r3.combo, 0);
+  assert.equal(r3.refilled, true);
+  assert.equal(engine.dock.filter(Boolean).length, 3);
 }
 
-// 5. Game Over when spawn area is blocked
+// 4. Collector mode: gem collection & advancing from Goal 1 (gems) to Goal 2 (crowns)
 {
-  const engine = new GameEngine({ bestScore: 0, level: 1 });
-  // Fill spawn columns in hidden rows and top visible row
-  for (let r = 0; r <= HIDDEN_ROWS; r++) {
-    for (let c = 2; c < 8; c++) {
-      engine.board[r][c] = 'Z';
+  const engine = new GameEngine({ mode: GAME_MODES.COLLECTOR });
+  assert.equal(engine.goalStage, 1);
+  assert.equal(engine.goalType, 'gem');
+  assert.equal(engine.goalTarget, 4);
+
+  // Set up row 0 with 4 gems + 3 normal blocks, leaving (0,0) empty
+  engine.board = createEmptyBoard();
+  for (let c = 1; c < GRID_SIZE; c++) {
+    engine.board[0][c] = { themeKey: 'emerald', collectible: c <= 4 ? 'gem' : null };
+  }
+  engine.dock = [
+    createPieceFromTemplate(byId.single, 'yellow'),
+    createPieceFromTemplate(byId.single, 'cyan'),
+    createPieceFromTemplate(byId.single, 'orange'),
+  ];
+
+  const res = engine.placeDockPiece(0, 0, 0);
+  assert.equal(res.placed, true);
+  assert.equal(res.collectedItems.length, 4);
+  assert.equal(res.goalCompleted, true);
+  assert.equal(res.completedGoalStage, 1);
+  // Advanced to Goal 2 (crown)
+  assert.equal(engine.goalStage, 2);
+  assert.equal(engine.goalType, 'crown');
+  assert.equal(engine.goalCollected, 0);
+}
+
+// 5. Game Over detection when no remaining dock piece can fit
+{
+  const engine = new GameEngine({ mode: GAME_MODES.CLASSIC });
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      engine.board[r][c] = (r + c) % 2 === 0 ? { themeKey: 'violet', collectible: null } : null;
     }
   }
-  engine.activePiece = createPieceFromTemplate(byId.O);
-  engine.activeRow = 0;
-  engine.activeCol = 0;
-  engine.board[2][0] = 'L';
-  engine._syncGroundedState();
+  engine.dock = [
+    createPieceFromTemplate(byId.single, 'cyan'),
+    createPieceFromTemplate(byId.square2, 'coral'),
+    null,
+  ];
+  assert.equal(hasAnyValidMove(engine.board, engine.dock), true);
 
-  const res = engine.update(LOCK_DELAY_MS + 10);
-  assert.equal(res.locked, true);
+  const res = engine.placeDockPiece(0, 0, 1);
+  assert.equal(res.placed, true);
   assert.equal(res.isGameOver, true);
   assert.equal(engine.isGameOver, true);
 }
 
-console.log('All 10x18 3D falling-block engine tests passed!');
+console.log('All upgraded 8x8 Classic + Collector engine tests passed!');
